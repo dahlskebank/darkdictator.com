@@ -1222,7 +1222,11 @@ body {
 	text-shadow: 0 0 4px var(--green);
 }
 
-@media (max-width: 600px) {
+/* Mobile layout. Two ways in: a narrow screen (phone held upright), or a very
+   low one (phone held sideways: about 915px wide but only 330-410px high, where
+   the bezel would leave no room for the screen itself). public/error.css uses
+   the same condition — keep the two in step. */
+@media (max-width: 600px), (max-height: 500px) {
 	/* Mobile page-level scrollbar — desktop styles the .content-area
 	   scrollbar, but on mobile the document root scrolls instead, so
 	   the OS gray scrollbar shows by default. Apply standard scrollbar
@@ -1288,8 +1292,10 @@ body {
 		/* Bottom padding clears the fixed .mobile-controls bar. The bar grew
 		   by env(safe-area-inset-bottom) when we added viewport-fit=cover,
 		   so this padding has to grow by the same amount or the copyright
-		   line gets eaten by the buttons. */
-		padding: 8px 12px calc(88px + env(safe-area-inset-bottom)) 12px;
+		   line gets eaten by the buttons. The left/right insets are 0 upright;
+		   sideways they keep the text clear of the camera hole. */
+		padding: 8px calc(12px + env(safe-area-inset-right)) calc(88px + env(safe-area-inset-bottom))
+			calc(12px + env(safe-area-inset-left));
 		height: auto;
 		display: block;
 		overflow: visible;
@@ -1419,6 +1425,8 @@ body {
 		   the page paints edge-to-edge, this padding keeps the buttons above
 		   the gesture area while the green-dark bg fills the safe-area inset. */
 		padding-bottom: calc(8px + env(safe-area-inset-bottom));
+		padding-left: calc(8px + env(safe-area-inset-left));
+		padding-right: calc(8px + env(safe-area-inset-right));
 		background: var(--bg);
 		border-top: 2px double var(--green-dim);
 		z-index: 200;

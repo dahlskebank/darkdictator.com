@@ -383,8 +383,9 @@ body {
 	letter-spacing: 1px;
 }
 
-/* ─── Mobile: strip the bezel, same as main site ────────────────── */
-@media (max-width: 600px) {
+/* ─── Mobile: strip the bezel, same as main site ──────────────────
+   Same condition as src/App.css: narrow, or a phone held sideways. */
+@media (max-width: 600px), (max-height: 500px) {
 	.crt-monitor {
 		padding: 0;
 		background: none;

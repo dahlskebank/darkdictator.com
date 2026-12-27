@@ -80,10 +80,12 @@ export const incRecordsVisits = () => {
 export const isInactivityCaught = () => sessionStorage.getItem("inactivityCaught") === "true";
 export const markInactivityCaught = () => sessionStorage.setItem("inactivityCaught", "true");
 
-// Set when the inactivity timer auto-navigates to COMPLIANCE. Triggers the
-// "you were redirected here" line above the form.
+// True only while the visitor is on COMPLIANCE because the inactivity timer sent
+// them there. Triggers the "you were redirected here" line above the form.
+// navigate() in App.jsx sets it on every section change, so opening COMPLIANCE
+// yourself afterwards doesn't show the line again.
 export const isForcedToCompliance = () => sessionStorage.getItem("forcedToCompliance") === "true";
-export const markForcedToCompliance = () => sessionStorage.setItem("forcedToCompliance", "true");
+export const setForcedToCompliance = (forced) => sessionStorage.setItem("forcedToCompliance", String(forced));
 
 // Used by Protocol Zero: wipe every trace and let the page reload fresh.
 export const purgeAll = () => {

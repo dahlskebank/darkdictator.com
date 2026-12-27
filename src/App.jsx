@@ -40,7 +40,7 @@ import {
 	isInactivityCaught,
 	markInactivityCaught,
 	isForcedToCompliance,
-	markForcedToCompliance,
+	setForcedToCompliance,
 	incSystemVisits,
 	incRecordsVisits,
 } from "./state.js";
@@ -224,7 +224,6 @@ const SystemContent = ({ statusPhrase, sessionId, flagged, goToCompliance }) => 
 				t2 = setTimeout(() => {
 					setPhase(2);
 					t3 = setTimeout(() => {
-						markForcedToCompliance();
 						playClank();
 						goToCompliance();
 					}, 3000);
@@ -776,7 +775,9 @@ export default function DarkDictator() {
 		return () => clearInterval(interval);
 	}, [booted]);
 
-	const navigate = useCallback((id, idx) => {
+	// `forced` is only true when the inactivity timer does the navigating. Every
+	// other caller leaves it out, which clears the "you were redirected" notice.
+	const navigate = useCallback((id, idx, forced = false) => {
 		playClank();
 		// Trigger the CRT collapse, swap content at the trough (~200ms),
 		// clear the class after the full 450ms ease so the bounce-back reveal
@@ -784,6 +785,7 @@ export default function DarkDictator() {
 		setCollapsing(true);
 		setShowContent(false);
 		setTimeout(() => {
+			setForcedToCompliance(forced);
 			setActiveSection(id);
 			setFocusIdx(idx);
 			const n = incPageViews();
@@ -864,7 +866,7 @@ export default function DarkDictator() {
 	// Passed to SystemContent's inactivity timer to force-nav to COMPLIANCE.
 	const goToCompliance = useCallback(() => {
 		const idx = SECTIONS.findIndex((s) => s.id === "compliance");
-		navigate("compliance", idx);
+		navigate("compliance", idx, true);
 	}, [navigate]);
 
 	// Single path into the secret page — used by the keyboard buffer AND the
@@ -881,7 +883,9 @@ export default function DarkDictator() {
 	}, []);
 
 	// Easter-egg keyboard buffer — match against any trigger in SECRET_TRIGGERS.
+	// Off during Protocol Zero: nothing may interrupt the purge.
 	useEffect(() => {
+		if (protocolZero) return;
 		const longestTrigger = Math.max(...SECRET_TRIGGERS.map((s) => s.length));
 		const handler = (e) => {
 			if (e.key === "Escape" && secretOpen) {
@@ -899,7 +903,7 @@ export default function DarkDictator() {
 		};
 		window.addEventListener("keydown", handler);
 		return () => window.removeEventListener("keydown", handler);
-	}, [secretOpen, openSecret]);
+	}, [secretOpen, openSecret, protocolZero]);
 
 	// Long-press the ◉ brand dot OR the "1984" in the copyright to open the
 	// secret page — a hidden alternative to typing OBEY / 1984. Pointer events
@@ -930,10 +934,19 @@ export default function DarkDictator() {
 		[openSecret],
 	);
 
-	// Standard nav keys (1-5, arrows, Enter) — only after boot.
+	// Standard nav keys (1-5, arrows, Enter) — only after boot, and not while
+	// Protocol Zero is wiping the terminal.
 	useEffect(() => {
-		if (!booted) return;
+		if (!booted || protocolZero) return;
 		const handler = (e) => {
+			// Leave browser shortcuts alone: Alt+Left is Back, Ctrl+1-5 switches
+			// tabs. The plain keys, 1-5 included, still belong to the terminal.
+			if (e.ctrlKey || e.altKey || e.metaKey) return;
+			// Enter on a focused button or link: the browser already turns that
+			// into a click on it, so stay out of the way. Without this, Enter
+			// could never submit COMPLIANCE or open the links under the screen.
+			// (A nav button's own click opens its section, same as navSelect.)
+			if (e.key === "Enter" && e.target.closest?.("button, a")) return;
 			// During intrusion, section nav is meaningless (the booted-layout
 			// is hidden). Block nav keys with a deny tone so the user gets
 			// audio feedback instead of a silent no-op. Scroll keys fall
@@ -1001,7 +1014,7 @@ export default function DarkDictator() {
 		};
 		window.addEventListener("keydown", handler);
 		return () => window.removeEventListener("keydown", handler);
-	}, [booted, navigate, navPrev, navNext, navSelect, secretOpen]);
+	}, [booted, navigate, navPrev, navNext, navSelect, secretOpen, protocolZero]);
 
 	useEffect(() => {
 		if (booted) {
@@ -1145,7 +1158,9 @@ export default function DarkDictator() {
 							)}
 						</div>
 
-						{booted && (
+						{/* Gone during Protocol Zero: the bar would sit on top of the black
+						    screen and its buttons would still navigate. */}
+						{booted && !protocolZero && (
 							<div className="mobile-controls" role="group" aria-label="Navigation controls">
 								{/* Section nav is denied during intrusion — same pattern as
 								    .compliance-btn.disabled: dimmed, aria-disabled, tap plays
