@@ -29,3 +29,8 @@ lerna-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Scratch, deploy batches and deploy logs
+/_temp/
+deploy.batch
+.deploy.lock

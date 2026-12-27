@@ -6,8 +6,10 @@ References to *1984*, *Equilibrium*, *Gattaca*, *Minority Report*, *RoboCop*,
 *Demolition Man*, *Fahrenheit 451*, *THX 1138*, *The Running Man* are seeded throughout
 the copy without ever being named. The horror lives in what isn't said.
 
-This is **Daniel's site**, served at `darkdictator.com` via Laragon (Apache vhost
-in `e:/vlaragon/etc/apache2/sites-enabled/darkdictator.conf` pointing at `dist/`).
+This is **Daniel's site**, live at `https://darkdictator.com`. Laragon has a vhost for it too
+(`e:/vlaragon/etc/apache2/sites-enabled/darkdictator.conf`, pointing at `dist/`), used only
+while the `darkdictator.com` line in the hosts file is active. It has been commented out
+since at least 2026-12-27, so check it first: without it, that address is the live site.
 
 ---
 
@@ -33,20 +35,25 @@ darkdictator.com/
 │   ├── App.jsx           ← logic: routing, key handlers, audio, easter egg, components
 │   ├── App.css           ← all visual styling (CRT effects, layout, animations)
 │   ├── content.js        ← every word the user sees. Edit text HERE, not in App.jsx
+│   ├── state.js          ← sessionStorage / localStorage helpers (flags, counters, session ID)
 │   └── main.jsx          ← entry point: imports App.css and mounts App
-├── public/
-│   └── favicon.svg       ← placeholder S+ from the original slum project (TODO: redesign)
-├── _reference/           ← archived original Soviet-themed sources from the slum lineage
-│   ├── slum-plus-soviet.jsx     ← original Claude Web JSX file (renders via Babel Standalone)
-│   ├── slum.html                ← standalone reference build (open in browser directly)
-│   └── grok.html                ← alternate reference from earlier exploration
-├── darkdictator-content.md           ← content brief for the 5 main pages
-├── darkdictator-secret-404-403.md    ← content brief for secret page + 404/403
-├── index.html            ← Google Fonts (VT323) preconnect + stylesheet
+├── public/               ← copied to dist/ as is
+│   ├── .htaccess         ← error pages, security headers, caching
+│   ├── 404.html, 403.html, error.css  ← amber error pages (plain HTML, no React)
+│   ├── robots.txt, sitemap.xml, humans.txt
+│   └── assets/           ← favicons, web manifest, og-image
+├── scripts/
+│   ├── deploy-batch.mjs  ← copy from dfault-boilerplate, don't edit here
+│   └── site-data.js      ← this project's own: gives the deploy scripts the site address
+├── deploy.sh             ← copy from dfault-boilerplate, don't edit here
+├── .env.example          ← template for .env (gitignored, holds the server details)
+├── _reference/           ← content briefs (darkdictator-*.md) + the original slum sources
+├── _temp/                ← scratch, deploy batch and logs (gitignored)
+├── index.html            ← meta tags, Google Fonts (VT323), analytics
 ├── package.json
 ├── vite.config.js        ← Vite default config — outputs to dist/
 ├── eslint.config.js
-└── dist/                 ← build output, served by Apache
+└── dist/                 ← build output (gitignored), the only folder that is deployed
 ```
 
 ---
@@ -128,12 +135,14 @@ is what shipped.
 
 ## Mobile vs desktop
 
-Breakpoint: `600px`.
+The mobile layout applies when the screen is **at most 600px wide, or at most 500px high**.
+The height rule is for a phone held sideways: wide enough for the desktop layout, but far too
+low for it. `src/App.css` and `public/error.css` share the condition; change both together.
 
-- **Desktop (>600px)**: bezel housing wraps the screen, fixed 4:3 aspect ratio,
+- **Desktop (everything else)**: bezel housing wraps the screen, fixed 4:3 aspect ratio,
   `.content-area` scrolls internally with custom green scrollbar (top-bar, nav, footer
   stay locked).
-- **Mobile (≤600px)**: bezel collapses entirely (naked terminal), normal page scroll,
+- **Mobile**: bezel collapses entirely (naked terminal), normal page scroll,
   fixed bottom button bar (`◄ ENTER ►`) replaces keyboard navigation. CRT effects
   (mask, aberration, bloom) extended to the mobile button bar via `.mobile-controls::after`
   pseudo-element.
@@ -152,9 +161,19 @@ npm run build      # outputs to dist/
 npm run preview    # local preview of built dist/
 ```
 
-Apache vhost (`darkdictator.conf`) serves `dist/` directly — no SSR, no Node on the
-server, just static files. After `npm run build`, refresh `darkdictator.com` and the new
-build is live (because Apache reads from the rebuilt `dist/` folder).
+Just static files: no SSR, no PHP, no Node on the server.
+
+**Deploying** needs a `.env` (copy `.env.example`). Two ways, both upload only `dist/`:
+
+- **`npm run deploy`** — Daniel, in his own Git Bash. Builds, then makes the server folder
+  identical to `dist/`, deleting what's no longer in the build. Preview it first with
+  `npm run build && DRY_RUN=1 ./deploy.sh dist`.
+- **`npm run deploy:batch`** — Claude, after `npm run build`. Writes `_temp/deploy/deploy.batch`
+  and prints the `sftp` command that uploads it. Only adds and overwrites, never deletes, so
+  old hashed `assets/index-*` files stay on the server until the next `npm run deploy`.
+
+The scripts come from dfault-boilerplate, whose `docs/deploy.md` is the full guide. When their
+messages mention `site.json`, they mean the canonical link in `index.html` (`scripts/site-data.js`).
 
 ---
 
@@ -162,12 +181,6 @@ build is live (because Apache reads from the rebuilt `dist/` folder).
 
 - **Favicon redesign** — the placeholder `S+` is left over from the slum project.
   Daniel marked this as "circle back later".
-- **404 + 403 pages** — content already drafted in
-  `darkdictator-secret-404-403.md`. Implementation needs React Router (currently single-page,
-  no routing) or Apache `RewriteRule`s to point unknown URLs back at the SPA with a query
-  param. Both pages should use an **amber-tinted variant** of red mode (per Daniel) — neither
-  green-CRT-normal nor full red-alert, somewhere in between to feel "system error" not
-  "intruder detected".
 - **Dim-text readability fix** — `var(--green-dim)` set to `#1a9a1a` (was darker, brightened
   to compensate for the multiply-blend mask). Some small dim text (status badges, secondary
   labels) is still hard to read with the full CRT stack on top. Daniel accepted this for now.
@@ -191,7 +204,10 @@ build is live (because Apache reads from the rebuilt `dist/` folder).
 - **Audio on first interaction only.** Browsers block audio until the user clicks. The
   boot sequence's first `playClick` won't fire until the user clicks somewhere — this is
   expected, not a bug.
-- **No git remote.** Daniel keeps personal projects local-only. Don't try to push.
+- **The GitHub repo is public** (`origin`, branch `main`). Never put server users, server paths
+  or keys in a tracked file; they belong in `.env`.
+- **Daniel's name stays out of the page's meta tags** (no author tag, no Person in the JSON-LD),
+  and `og:site_name` must differ from `og:title`, or Telegram drops the title.
 
 ---
 
@@ -213,6 +229,6 @@ This project started as the **slum** project at `e:/www/sub/slum/` — a Soviet-
 If you're confused about why a particular CSS rule or animation exists, the slum HTML
 in `_reference/` is the cleanest standalone version to compare against.
 
-The two `darkdictator-*.md` content briefs in the project root are the source documents
+The `darkdictator-*.md` content briefs in `_reference/` are the source documents
 for the copy. They include movie reference annotations (which lines reference which film)
 that are useful when expanding the content.

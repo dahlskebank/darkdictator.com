@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "npm run build && ./deploy.sh dist",
+    "deploy:batch": "node scripts/deploy-batch.mjs dist"
   },
   "dependencies": {
     "react": "^19.2.4",
