@@ -138,6 +138,8 @@ is what shipped.
 The mobile layout applies when the screen is **at most 600px wide, or at most 500px high**.
 The height rule is for a phone held sideways: wide enough for the desktop layout, but far too
 low for it. `src/App.css` and `public/error.css` share the condition; change both together.
+After any change to `error.css`, raise the `?v=` number on its link in `404.html` and `403.html`:
+the host caches it for a year, and Vite only renames the files it builds from `src/`.
 
 - **Desktop (everything else)**: bezel housing wraps the screen, fixed 4:3 aspect ratio,
   `.content-area` scrolls internally with custom green scrollbar (top-bar, nav, footer

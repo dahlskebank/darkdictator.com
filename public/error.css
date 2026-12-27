@@ -4,6 +4,9 @@
    but in an amber palette — between the green-normal of the main site
    and the red-alert of the intrusion panel. "System error" feel, not
    "intruder detected".
+
+   Browsers and the host cache this file for a year. After a change, raise
+   the ?v= number on the stylesheet link in 404.html AND 403.html.
    ─────────────────────────────────────────────────────────────────── */
 
 :root {
