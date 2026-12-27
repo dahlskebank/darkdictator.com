@@ -43,6 +43,7 @@ darkdictator.com/
 │   ├── robots.txt, sitemap.xml, humans.txt
 │   └── assets/           ← favicons, web manifest, og-image
 ├── scripts/
+│   ├── check-upload.mjs  ← copy from dfault-boilerplate, don't edit here
 │   ├── deploy-batch.mjs  ← copy from dfault-boilerplate, don't edit here
 │   └── site-data.js      ← this project's own: gives the deploy scripts the site address
 ├── deploy.sh             ← copy from dfault-boilerplate, don't edit here
@@ -170,9 +171,12 @@ Just static files: no SSR, no PHP, no Node on the server.
 - **`npm run deploy`** — Daniel, in his own Git Bash. Builds, then makes the server folder
   identical to `dist/`, deleting what's no longer in the build. Preview it first with
   `npm run build && DRY_RUN=1 ./deploy.sh dist`.
-- **`npm run deploy:batch`** — Claude, after `npm run build`. Writes `_temp/deploy/deploy.batch`
-  and prints the `sftp` command that uploads it. Only adds and overwrites, never deletes, so
+- **`npm run deploy:batch`** — Claude, after `npm run build`. Then `bash _temp/deploy/upload.sh`
+  uploads (Bash timeout 600000). Only adds and overwrites, never deletes, so
   old hashed `assets/index-*` files stay on the server until the next `npm run deploy`.
+
+Both send the pages two minutes after everything else, and then check what a browser gets
+(`npm run check:upload`).
 
 The scripts come from dfault-boilerplate, whose `docs/deploy.md` is the full guide. When their
 messages mention `site.json`, they mean the canonical link in `index.html` (`scripts/site-data.js`).

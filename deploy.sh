@@ -21,6 +21,10 @@
 # WARNING: --delete removes remote files that no longer exist locally —
 # everything except the remote-only files in the EXCLUDES list below.
 #
+# A real deploy takes at least ASSET_WAIT_SECONDS: files first, a wait, then the
+# pages (see UPLOAD_LAST below), and in the end scripts/check-upload.mjs looks at
+# what a browser gets.
+#
 # Full guide: docs/deploy.md
 
 set -euo pipefail
@@ -223,10 +227,18 @@ fi
 # Where flock exists (Linux, WSL) the guard works, and the trap removes the lock
 # file when this script exits, so no stale .deploy.lock is left behind. (A leftover
 # file never blocks flock anyway: the lock dies with the process that held it.)
+LOCK_HELD=""
+STARTED=""
+# Runs however the script ends.
+cleanup() {
+  if [ -n "$STARTED" ]; then rm -f "$STARTED"; fi
+  if [ -n "$LOCK_HELD" ]; then rm -f ./.deploy.lock; fi
+}
+trap cleanup EXIT
 if command -v flock >/dev/null 2>&1; then
   exec 9>./.deploy.lock
   flock -n 9 || { echo "deploy.sh: another deploy is already running." >&2; exit 1; }
-  trap 'rm -f ./.deploy.lock' EXIT
+  LOCK_HELD=1
 fi
 
 DRY_FLAG=""
@@ -256,7 +268,7 @@ fi
 #     commit to src/ would never ship — see docs/deploy.md.
 #
 # One line per path; uncomment or add as the project needs. Check every change
-# with DRY_RUN=1: a protected file must not appear in the "Removing" lines.
+# with DRY_RUN=1: a protected file must not appear in an `rm` line.
 # scripts/deploy-batch.mjs (npm run deploy:batch) reads the active EXCLUDES+=
 # lines below, so this list is the ONE source of truth for both deploy paths.
 EXCLUDES=""
@@ -268,6 +280,29 @@ EXCLUDES+=" --exclude-glob '.well-known/acme-challenge/*'" # Let's Encrypt HTTP-
 # EXCLUDES+=" --exclude-glob 'api/data/*'"                 # data the live site writes itself
 # EXCLUDES+=" --exclude-glob 'cgi-bin/*'"                  # folder cPanel hosts create inside public_html
 
+# --- The pages go last: UPLOAD_LAST and the wait -------------------------------
+# Some hosts remember a file's size for a while. Overwrite a script, and the
+# first visitor who asks for it gets the new content with the OLD length, so its
+# end is missing. The host then keeps that compressed copy under the file's
+# address for up to a year. But nobody knows the new address (…?v=123) before the
+# pages that name it are live. So: everything else first, a wait until the host
+# has forgotten the old sizes, and then the pages. More in docs/deploy.md.
+#
+# UPLOAD_LAST is what waits. Same rules as EXCLUDES, and read by
+# scripts/deploy-batch.mjs too.
+#   *.html      the pages
+#   *.php       in PHP projects: the pages and the code they share, together
+# Never .htaccess: it may be what keeps strangers out of a folder, and then the
+# files in it would lie open during the wait.
+#   sw.js       add it in a site with a service worker, so the new one doesn't
+#               fetch the new files too early
+ASSET_WAIT_SECONDS=120
+# And a moment before the check: it asks for what went up last as well (sw.js).
+CHECK_WAIT_SECONDS=10
+UPLOAD_LAST=""
+UPLOAD_LAST+=" --exclude-glob '*.html'"
+UPLOAD_LAST+=" --exclude-glob '*.php'"
+
 echo "$MODE_LABEL"
 echo "  Site  : https://$SITE_HOST"
 echo "  Local : $LOCAL_DIR"
@@ -276,7 +311,8 @@ echo "  Key   : $DEPLOY_KEY"
 echo "  Keep  :${EXCLUDES// --exclude-glob / }"
 echo
 
-# lftp settings, one per line in the heredoc below:
+# run_lftp "<command>" = one lftp session: the settings, the login, that command.
+# The settings, one per line in the heredoc:
 #   cmd:fail-exit        stop at the first failed command instead of carrying on.
 #   net:timeout 30       give up on a connection that has been silent for 30 s
 #                        (lftp's default is 5 minutes) ...
@@ -301,25 +337,87 @@ echo
 #                              key ever CHANGES. yes (DEPLOY_STRICT_HOSTKEY=1):
 #                              only hosts already in known_hosts, i.e. pinned
 #                              during setup (docs/deploy.md).
+#   open -u USER, ...    the comma gives lftp an EMPTY password. Without it
+#                        (open sftp://USER@HOST) lftp asks for a password before
+#                        it connects, even though the SSH key does the login, and
+#                        where it can't show a prompt it prints "GetPass() failed
+#                        -- assume anonymous login" and fails. ssh never uses the
+#                        empty password: BatchMode=yes never asks for one.
 #   mirror ... $EXCLUDES the remote-only files above are skipped on both sides.
 HOSTKEY_POLICY="accept-new"
 if [ "${DEPLOY_STRICT_HOSTKEY:-}" = "1" ]; then
   HOSTKEY_POLICY="yes"
 fi
 
-lftp <<EOF
+run_lftp() {
+  lftp <<EOF
 set cmd:fail-exit yes;
 set net:timeout 30;
 set net:max-retries 3;
 set sftp:connect-program "ssh -a -x -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=$HOSTKEY_POLICY -i \"$DEPLOY_KEY\"";
-open sftp://$DEPLOY_USER@$DEPLOY_HOST;
-mirror --reverse --delete --verbose --no-perms --parallel=4 $EXCLUDES $DRY_FLAG "$LOCAL_DIR" "$DEPLOY_REMOTE";
+open -u $DEPLOY_USER, sftp://$DEPLOY_HOST;
+$1
 bye
 EOF
+}
+
+# --- Step 1 of 2: everything except the pages, then the wait --------------------
+# Not in a preview: it uploads nothing, so step 2 alone shows the whole difference.
+# No --delete here: a file that is leaving stays until the pages that use it are
+# gone, and step 2 removes it.
+if [ -z "$PREVIEW" ]; then
+  if [ ! -f scripts/check-upload.mjs ]; then
+    echo "deploy.sh: scripts/check-upload.mjs is missing, and the deploy ends with it. Copy it from the boilerplate this site was made from. Nothing was deployed." >&2
+    exit 1
+  fi
+
+  # The time of this file is when the deploy started, for the check after the wait.
+  # Each run has its own, so a second deploy can't move the first one's start.
+  mkdir -p _temp/deploy
+  STARTED=$(mktemp _temp/deploy/started.XXXXXX)
+  FUTURE=$(find "$LOCAL_DIR" -newer "$STARTED" -print -quit)
+  if [ -n "$FUTURE" ]; then
+    echo "deploy.sh: $FUTURE is dated in the future (or being written right now), so it would look like a change during the wait. Nothing was deployed." >&2
+    echo "  Stop npm run watch, or save that file again, and rebuild." >&2
+    exit 1
+  fi
+
+  echo "1 of 2: everything except the pages"
+  run_lftp "mirror --reverse --verbose --no-perms --parallel=4 $EXCLUDES $UPLOAD_LAST \"$LOCAL_DIR\" \"$DEPLOY_REMOTE\";"
+
+  echo
+  echo "Waiting $ASSET_WAIT_SECONDS seconds, until the server has forgotten the old file sizes ..."
+  sleep "$ASSET_WAIT_SECONDS"
+
+  # A new build, or `npm run watch` after a save, may have written to LOCAL_DIR
+  # in the meantime. Step 2 would then send new pages and new files at once, which
+  # is what the wait is there to prevent. `find -newer` also sees a deleted file:
+  # it changes the time of its folder.
+  CHANGED=$(find "$LOCAL_DIR" -newer "$STARTED" -print -quit)
+  if [ -n "$CHANGED" ]; then
+    echo "deploy.sh: $CHANGED changed during the wait. The pages were NOT uploaded: the old pages are live, but with the new CSS and JS." >&2
+    echo "  Stop npm run watch, and deploy again soon." >&2
+    exit 1
+  fi
+  echo "2 of 2: the pages, and removing what is gone"
+fi
+
+# --- Step 2 of 2: the full mirror ------------------------------------------------
+run_lftp "mirror --reverse --delete --verbose --no-perms --parallel=4 $EXCLUDES $DRY_FLAG \"$LOCAL_DIR\" \"$DEPLOY_REMOTE\";"
 
 echo
 if [ -n "$PREVIEW" ]; then
   echo "Dry-run complete. No changes were made. Run it again without DRY_RUN or --dry-run to deploy for real."
-else
-  echo "Deploy complete."
+  exit 0
 fi
+
+# --- What does a browser get? ------------------------------------------------------
+# 0 = every file is right, 1 = a wrong one, 2 = not checked (no DNS yet, a login ...).
+sleep "$CHECK_WAIT_SECONDS"
+CHECK=0
+node scripts/check-upload.mjs "$LOCAL_DIR" || CHECK=$?
+case "$CHECK" in
+  0) echo "Deploy complete." ;;
+  2) echo "Deploy complete, but not checked: see the reason above." ;;
+  *) echo "deploy.sh: uploaded, but the check failed: see above." >&2; exit 1 ;;
+esac

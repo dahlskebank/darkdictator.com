@@ -32,5 +32,5 @@ desktop.ini
 
 # Scratch, deploy batches and deploy logs
 /_temp/
-deploy.batch
+*.batch
 .deploy.lock

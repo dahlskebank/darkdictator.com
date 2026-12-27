@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "deploy": "npm run build && ./deploy.sh dist",
-    "deploy:batch": "node scripts/deploy-batch.mjs dist"
+    "deploy:batch": "node scripts/deploy-batch.mjs dist",
+    "check:upload": "node scripts/check-upload.mjs dist"
   },
   "dependencies": {
     "react": "^19.2.4",
